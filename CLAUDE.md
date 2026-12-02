@@ -67,6 +67,8 @@ Checkbox answers are stored as one string joined with `; `.
     - All cells are inline strings, so a typed `=` never becomes a formula.
   - `DELETE /admin/api/respondents` (no id): deletes **every** response. The page makes the admin type `DELETE` first.
     - Route order matters: the paged list route only matches `GET`.
+- One submission per class + section + roll number (case-insensitive). `save()` checks this inside its single SQL statement, and `/api/submit` returns 409 with `errors.roll_no`. Roll numbers restart in each section, so the roll number alone is not unique.
+- Every `send()` response carries `frame-ancestors 'none'` and `X-Frame-Options: DENY`, which stops clickjacking.
 - Admin POSTs must send `Content-Type: application/json`. This blocks cross-site form CSRF, which would otherwise trigger paid AI calls. Keep the check.
 - In `admin.js`, fetch with `location.origin + path`. Relative URLs fail if the page URL contains credentials.
 
@@ -77,6 +79,7 @@ Checkbox answers are stored as one string joined with `; `.
 - The key is on Google's **free tier**: Hydrogen allows only 20 requests a day, so most reports currently come from flash-lite. Paid tier needs billing turned on in Google AI Studio. Don't add retry loops that burn quota.
 - The user switched from Claude to Gemini. Keep Gemini and this model unless they ask to change it. Cost is about 1.5–2¢ per report.
 - `store: false` keeps students' answers off Google's servers. Keep it.
+- `reportText` wraps the answers in `<student_answers>` tags and strips any copies of that tag from student text. `INJECTION_GUARD` (in code, added to `reportPrompt`) tells the model not to follow instructions found inside them. Keep both.
 - When editing `.env`, never delete lines with values (such as an API key) that the user added. Comment them out instead.
 - The report prompt asks for plain text (no Markdown) because reports are saved as `.txt`.
 - "Generate reports for this page" runs only students without a report, 3 at a time from the browser (keeps HTTP requests short), then downloads a zip of that page.
