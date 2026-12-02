@@ -1,0 +1,69 @@
+{
+  "organisation": "Student Survey",
+  "title": "Student Learning Questionnaire",
+  "intro": "This takes about ten minutes. There are no right or wrong answers — write as much or as little as feels honest. Your responses are read only by your coordinator.",
+  "reportPrompt": "You are an experienced student counsellor. Using the questionnaire answers below, write a concise report on this student: their strengths, the challenges they describe, what motivates them, and three specific, practical recommendations. Quote their own words where useful. Do not invent facts that are not in the answers. Write plain text with short headings in capitals; do not use Markdown symbols such as # or *.",
+  "questions": [
+    {
+      "id": "year",
+      "label": "Which year of study are you in?",
+      "type": "choice",
+      "options": ["First year", "Second year", "Third year", "Fourth year or above"],
+      "required": true
+    },
+    {
+      "id": "favourite_subject",
+      "label": "Which subject do you enjoy most, and why?",
+      "type": "textarea",
+      "required": true
+    },
+    {
+      "id": "confidence",
+      "label": "How confident do you feel about your studies right now?",
+      "type": "scale",
+      "max": 5,
+      "minLabel": "Not confident",
+      "maxLabel": "Very confident",
+      "required": true
+    },
+    {
+      "id": "study_hours",
+      "label": "Roughly how many hours a week do you study outside class?",
+      "type": "choice",
+      "options": ["Less than 5", "5–10", "10–20", "More than 20"],
+      "required": true
+    },
+    {
+      "id": "challenge",
+      "label": "What is the biggest challenge you face in your studies?",
+      "help": "For example time, a particular subject, focus, or something outside college.",
+      "type": "textarea",
+      "required": true
+    },
+    {
+      "id": "motivation",
+      "label": "What keeps you motivated?",
+      "type": "textarea",
+      "required": true
+    },
+    {
+      "id": "learning_style",
+      "label": "How do you learn best?",
+      "type": "choice",
+      "options": ["Reading and taking notes", "Listening to explanations", "Hands-on practice", "Discussing with others"],
+      "required": true
+    },
+    {
+      "id": "goal",
+      "label": "Where would you like to be in five years?",
+      "type": "textarea",
+      "required": false
+    },
+    {
+      "id": "anything_else",
+      "label": "Is there anything else you would like us to know?",
+      "type": "textarea",
+      "required": false
+    }
+  ]
+}
