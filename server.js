@@ -128,7 +128,8 @@ async function save({ name, roll, answers }) {
   return row?.respondent_id;
 }
 
-const utc = (t) => (t ? new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '');
+// The school is in India, so times are shown in IST, e.g. "2026-12-03 14:15:30 IST" (sorts correctly as text).
+const ist = (t) => (t ? new Date(t).toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata' }) + ' IST' : '');
 
 // Plain text an AI model can read directly: one person, every question with its answer.
 // The answers are wrapped in tags so the model treats them as data, not instructions.
@@ -138,7 +139,7 @@ export function reportText(r, answers) {
     '<student_answers>',
     `Student: ${clean(r.name)}`,
     `Roll number: ${clean(r.roll_no)}`,
-    `Submitted: ${utc(r.submitted_at)}`,
+    `Submitted: ${ist(r.submitted_at)}`,
     '',
     ...answers.flatMap((a, i) => [`Q${i + 1}. ${a.question}`, `Answer: ${clean(a.answer)}`, '']),
     '</student_answers>',
@@ -258,7 +259,7 @@ function reportsZip(rows) {
     let name = `${clean(r.name)} - ${clean(r.roll_no)}`;
     if (used.has(name.toLowerCase())) name += ` (${r.id})`;
     used.add(name.toLowerCase());
-    const text = `${r.name}\nRoll number: ${r.roll_no}\nReport generated: ${utc(r.report_at)} by ${r.report_model || 'unknown model'}\n\n${r.report}\n`;
+    const text = `${r.name}\nRoll number: ${r.roll_no}\nReport generated: ${ist(r.report_at)} by ${r.report_model || 'unknown model'}\n\n${r.report}\n`;
     return { name: `${name}.txt`, data: Buffer.from(text, 'utf8') };
   });
   return makeZip(files);
@@ -304,10 +305,10 @@ function responsesXlsx(all) {
   const cols = questions.map((q) => [q.id, q.label]);
   for (const r of all)
     for (const a of r.answers) if (!cols.some(([id]) => id === a.question_id)) cols.push([a.question_id, a.question]);
-  const header = ['Name', 'Roll number', 'Submitted', ...cols.map(([, label]) => label), 'Report', 'Report model', 'Report generated'];
+  const header = ['Name', 'Roll number', 'Submitted (IST)', ...cols.map(([, label]) => label), 'Report', 'Report model', 'Report generated (IST)'];
   const rows = all.map((r) => {
     const byId = Object.fromEntries(r.answers.map((a) => [a.question_id, a.answer]));
-    return [r.name, r.roll_no, utc(r.submitted_at), ...cols.map(([id]) => byId[id] ?? ''), r.report, r.report_model, utc(r.report_at)];
+    return [r.name, r.roll_no, ist(r.submitted_at), ...cols.map(([id]) => byId[id] ?? ''), r.report, r.report_model, ist(r.report_at)];
   });
   return makeXlsx(header, rows);
 }
