@@ -3,7 +3,6 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
 import { GoogleGenAI } from '@google/genai';
 
 const root = import.meta.dirname;
@@ -12,44 +11,44 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 const PAGE_SIZE = 10;
 const form = JSON.parse(await readFile(path.join(root, 'questions.json'), 'utf8'));
 
-const db = new DatabaseSync(process.env.DB_PATH || path.join(root, 'data.db'));
-db.exec(`
-  PRAGMA foreign_keys = ON;
-  CREATE TABLE IF NOT EXISTS respondents (
-    id           INTEGER PRIMARY KEY,
-    name         TEXT NOT NULL,
-    roll_no      TEXT NOT NULL,
-    submitted_at TEXT NOT NULL DEFAULT (datetime('now')),
-    report       TEXT,
-    report_at    TEXT,
-    report_model TEXT
-  );
-  -- question text is copied in so old answers still make sense after questions.json changes
-  CREATE TABLE IF NOT EXISTS answers (
-    respondent_id INTEGER NOT NULL REFERENCES respondents(id) ON DELETE CASCADE,
-    position      INTEGER NOT NULL,
-    question_id   TEXT NOT NULL,
-    question      TEXT NOT NULL,
-    answer        TEXT NOT NULL,
-    PRIMARY KEY (respondent_id, question_id)
-  );
-`);
-// Upgrade databases created by the first version (email instead of roll number, no reports).
-const cols = db.prepare('PRAGMA table_info(respondents)').all().map((c) => c.name);
-if (cols.includes('email')) db.exec('ALTER TABLE respondents RENAME COLUMN email TO roll_no');
-if (!cols.includes('report')) db.exec('ALTER TABLE respondents ADD COLUMN report TEXT; ALTER TABLE respondents ADD COLUMN report_at TEXT');
-if (!cols.includes('report_model')) db.exec('ALTER TABLE respondents ADD COLUMN report_model TEXT');
+// Online (Vercel) uses Neon Postgres via DATABASE_URL. Locally, with no DATABASE_URL, an embedded
+// Postgres (PGlite) stores test data in .pgdata/, so localhost never touches the live data.
+async function openDb() {
+  if (process.env.DATABASE_URL) {
+    const { neon } = await import('@neondatabase/serverless');
+    const sql = neon(process.env.DATABASE_URL);
+    return { query: (text, params = []) => sql.query(text, params) };
+  }
+  const { PGlite } = await import('@electric-sql/pglite');
+  const pg = new PGlite(process.env.PGLITE_DIR || path.join(root, '.pgdata'));
+  return { query: async (text, params = []) => (await pg.query(text, params)).rows };
+}
+const db = await openDb();
 
-const insertRespondent = db.prepare('INSERT INTO respondents (name, roll_no) VALUES (?, ?)');
-const insertAnswer = db.prepare('INSERT INTO answers VALUES (?, ?, ?, ?, ?)');
-const getRespondent = db.prepare('SELECT * FROM respondents WHERE id = ?');
-const getAnswers = db.prepare('SELECT question_id, question, answer FROM answers WHERE respondent_id = ? ORDER BY position');
-const saveReport = db.prepare("UPDATE respondents SET report = ?, report_model = ?, report_at = datetime('now') WHERE id = ?");
-const search = "(name LIKE :q OR roll_no LIKE :q)";
-const countPage = db.prepare(`SELECT count(*) AS n FROM respondents WHERE ${search}`);
-const listPage = db.prepare(`SELECT id, name, roll_no, submitted_at, report_at, report_model FROM respondents WHERE ${search} ORDER BY id DESC LIMIT :limit OFFSET :offset`);
-const allRespondents = db.prepare('SELECT * FROM respondents ORDER BY id DESC');
-const allWithReports = db.prepare('SELECT * FROM respondents WHERE report IS NOT NULL ORDER BY name');
+await db.query(`CREATE TABLE IF NOT EXISTS respondents (
+  id           integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  name         text NOT NULL,
+  roll_no      text NOT NULL,
+  submitted_at timestamptz NOT NULL DEFAULT now(),
+  report       text,
+  report_at    timestamptz,
+  report_model text
+)`);
+// question text is copied in so old answers still make sense after questions.json changes
+await db.query(`CREATE TABLE IF NOT EXISTS answers (
+  respondent_id integer NOT NULL REFERENCES respondents(id) ON DELETE CASCADE,
+  position      integer NOT NULL,
+  question_id   text NOT NULL,
+  question      text NOT NULL,
+  answer        text NOT NULL,
+  PRIMARY KEY (respondent_id, question_id)
+)`);
+
+const one = async (text, params) => (await db.query(text, params))[0];
+const getRespondent = (id) => one('SELECT * FROM respondents WHERE id = $1', [id]);
+const getAnswers = (id) =>
+  db.query('SELECT question_id, question, answer FROM answers WHERE respondent_id = $1 ORDER BY position', [id]);
+const search = '(name ILIKE $1 OR roll_no ILIKE $1)';
 
 export function validate(body) {
   const errors = {};
@@ -66,30 +65,32 @@ export function validate(body) {
     } else if (a.length > 5000) errors[q.id] = 'Please keep this under 5,000 characters.';
     else if (q.type === 'choice' && !q.options.includes(a)) errors[q.id] = 'Please choose one of the options.';
     else if (q.type === 'scale' && !(/^\d+$/.test(a) && a >= 1 && a <= (q.max || 5))) errors[q.id] = 'Please choose a point on the scale.';
-    else answers.push([i, q.id, q.label, a]);
+    else answers.push({ position: i, question_id: q.id, question: q.label, answer: a });
   });
   return { errors, name, roll, answers };
 }
 
-function save({ name, roll, answers }) {
-  db.exec('BEGIN');
-  try {
-    const id = insertRespondent.run(name, roll).lastInsertRowid;
-    for (const a of answers) insertAnswer.run(id, ...a);
-    db.exec('COMMIT');
-    return id;
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
-  }
+// One statement, so the student and all their answers are saved together or not at all.
+async function save({ name, roll, answers }) {
+  const row = await one(
+    `WITH r AS (INSERT INTO respondents (name, roll_no) VALUES ($1, $2) RETURNING id)
+     INSERT INTO answers (respondent_id, position, question_id, question, answer)
+     SELECT r.id, a.position, a.question_id, a.question, a.answer
+     FROM r, jsonb_to_recordset($3::jsonb) AS a(position int, question_id text, question text, answer text)
+     RETURNING respondent_id`,
+    [name, roll, JSON.stringify(answers)],
+  );
+  return row?.respondent_id;
 }
+
+const utc = (t) => (t ? new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '');
 
 // Plain text an AI model can read directly: one person, every question with its answer.
 function reportText(r, answers) {
   return [
     `Student: ${r.name}`,
     `Roll number: ${r.roll_no}`,
-    `Submitted: ${r.submitted_at} UTC`,
+    `Submitted: ${utc(r.submitted_at)}`,
     '',
     ...answers.flatMap((a, i) => [`Q${i + 1}. ${a.question}`, `Answer: ${a.answer}`, '']),
   ].join('\n');
@@ -202,7 +203,7 @@ function reportsZip(rows) {
     let name = `${clean(r.name)} - ${clean(r.roll_no)}`;
     if (used.has(name.toLowerCase())) name += ` (${r.id})`;
     used.add(name.toLowerCase());
-    const text = `${r.name}\nRoll number: ${r.roll_no}\nReport generated: ${r.report_at} UTC by ${r.report_model || 'unknown model'}\n\n${r.report}\n`;
+    const text = `${r.name}\nRoll number: ${r.roll_no}\nReport generated: ${utc(r.report_at)} by ${r.report_model || 'unknown model'}\n\n${r.report}\n`;
     return { name: `${name}.txt`, data: Buffer.from(text, 'utf8') };
   });
   return makeZip(files);
@@ -235,7 +236,7 @@ const download = (res, filename, buf) => {
 const files = {
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
-  '/app.js': ['app.js', 'text/javascript'],
+  '/form.js': ['form.js', 'text/javascript'],
   '/admin': ['admin.html', 'text/html'],
   '/admin/admin.js': ['admin.js', 'text/javascript'],
 };
@@ -257,41 +258,54 @@ async function handleAdmin(req, res, url) {
 
   if (p === '/admin/api/respondents') {
     const q = `%${url.searchParams.get('q') || ''}%`;
-    const total = countPage.get({ q }).n;
+    const total = (await one(`SELECT count(*)::int AS n FROM respondents WHERE ${search}`, [q])).n;
     const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
     const page = Math.min(pages, Math.max(1, Number(url.searchParams.get('page')) || 1));
-    const items = listPage.all({ q, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE });
+    const items = await db.query(
+      `SELECT id, name, roll_no, submitted_at, report_at, report_model FROM respondents WHERE ${search} ORDER BY id DESC LIMIT $2 OFFSET $3`,
+      [q, PAGE_SIZE, (page - 1) * PAGE_SIZE],
+    );
     return send(res, 200, { items, page, pages, total });
   }
 
   if (p === '/admin/api/export.json') {
-    const all = allRespondents.all().map((r) => ({ ...r, answers: getAnswers.all(r.id) }));
+    const all = await db.query(
+      `SELECT r.*, coalesce(json_agg(json_build_object('question_id', a.question_id, 'question', a.question, 'answer', a.answer) ORDER BY a.position) FILTER (WHERE a.respondent_id IS NOT NULL), '[]') AS answers
+       FROM respondents r LEFT JOIN answers a ON a.respondent_id = r.id GROUP BY r.id ORDER BY r.id DESC`,
+    );
     res.setHeader('Content-Disposition', 'attachment; filename="responses.json"');
     return send(res, 200, all);
   }
 
   if (p === '/admin/api/reports.zip') {
-    const ids = (url.searchParams.get('ids') || '').split(',').filter(Boolean).map(Number);
-    const rows = ids.length ? ids.map((id) => getRespondent.get(id)).filter((r) => r?.report) : allWithReports.all();
+    const ids = (url.searchParams.get('ids') || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 2 ** 31);
+    const rows = ids.length
+      ? await db.query('SELECT * FROM respondents WHERE id = ANY($1::int[]) AND report IS NOT NULL ORDER BY name', [ids])
+      : await db.query('SELECT * FROM respondents WHERE report IS NOT NULL ORDER BY name');
     if (!rows.length) return send(res, 404, 'No generated reports to download yet.', 'text/plain; charset=utf-8');
     const stamp = new Date().toISOString().slice(0, 10);
     return download(res, `reports-${stamp}.zip`, reportsZip(rows));
   }
 
-  const m = p.match(/^\/admin\/api\/respondents\/(\d+)(\/report)?$/);
+  const m = p.match(/^\/admin\/api\/respondents\/(\d{1,9})(\/report)?$/);
   if (m) {
-    const r = getRespondent.get(Number(m[1]));
+    const r = await getRespondent(Number(m[1]));
     if (!r) return send(res, 404, { error: 'Not found' });
-    const answers = getAnswers.all(r.id);
+    if (!m[2] && req.method === 'DELETE') {
+      // Answers go too (ON DELETE CASCADE). Browsers can't send DELETE cross-site without CORS, so no CSRF risk.
+      await db.query('DELETE FROM respondents WHERE id = $1', [r.id]);
+      return send(res, 200, { ok: true });
+    }
+    const answers = await getAnswers(r.id);
     if (m[2] && req.method === 'POST') {
       try {
         const { text, model } = await ai.report(r, answers);
-        saveReport.run(text, model, r.id);
+        await db.query('UPDATE respondents SET report = $1, report_model = $2, report_at = now() WHERE id = $3', [text, model, r.id]);
       } catch (e) {
         console.error(`Report for respondent ${r.id} failed:`, e);
         return send(res, 502, { error: aiErrorMessage(e) });
       }
-      const { report, report_at, report_model } = getRespondent.get(r.id);
+      const { report, report_at, report_model } = await getRespondent(r.id);
       return send(res, 200, { report, report_at, report_model });
     }
     if (!m[2]) return send(res, 200, { ...r, answers });
@@ -331,19 +345,22 @@ async function handle(req, res) {
     }
     const result = validate(body);
     if (Object.keys(result.errors).length) return send(res, 422, { errors: result.errors });
-    save(result);
+    await save(result);
     return send(res, 201, { ok: true });
   }
 
   send(res, 404, 'Not found', 'text/plain');
 }
 
-export const server = http.createServer((req, res) =>
+// Request handler used by the server below (locally and on Vercel).
+export const app = (req, res) =>
   handle(req, res).catch((e) => {
     console.error(e);
     if (!res.headersSent) send(res, 500, { error: 'Something went wrong. Please try again.' });
-  }),
-);
+  });
+
+export const server = http.createServer(app);
+export default server; // Vercel runs this server; locally it listens below
 
 if (process.argv[1] === import.meta.filename) {
   server.listen(PORT, () => {

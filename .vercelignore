@@ -1,0 +1,6 @@
+.env
+.env*
+data.db
+data.db-*
+.pgdata
+node_modules

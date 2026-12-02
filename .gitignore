@@ -2,3 +2,9 @@ data.db
 data.db-*
 node_modules
 .env
+.pgdata
+.vercel
+.env*.local
+
+.vercel
+.env*

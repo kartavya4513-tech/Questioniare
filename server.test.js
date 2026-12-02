@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-process.env.DB_PATH = path.join(tmpdir(), `questionnaire-test-${process.pid}.db`);
+process.env.PGLITE_DIR = 'memory://'; // fresh in-memory Postgres per test run
+delete process.env.DATABASE_URL;
 process.env.ADMIN_PASSWORD = 'secret';
 const { server, ai } = await import('./server.js');
 ai.report = async (r) => ({ text: `Report for ${r.name}`, model: 'test-model' }); // no real API calls in tests
@@ -63,6 +64,18 @@ test('generates a report and downloads it in a zip named "name - roll no"', asyn
 
   const all = await fetch(`${base}/admin/api/reports.zip`, { headers: auth });
   assert.equal(all.headers.get('content-type'), 'application/zip');
+});
+
+test('deletes a response and its answers, admin only', async () => {
+  const before = await list();
+  const id = before.items[0].id;
+  const del = (headers) => fetch(`${base}/admin/api/respondents/${id}`, { method: 'DELETE', headers });
+
+  assert.equal((await del()).status, 401);
+  assert.equal((await del(auth)).status, 200);
+  assert.equal((await fetch(`${base}/admin/api/respondents/${id}`, { headers: auth })).status, 404);
+  assert.equal((await list()).total, before.total - 1);
+  assert.equal((await del(auth)).status, 404);
 });
 
 test('public form config does not leak the report prompt', async () => {

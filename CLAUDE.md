@@ -1,41 +1,49 @@
 # Online Questionnaire
 
-Students fill in a questionnaire. Answers are stored in SQLite. An admin page generates an AI report per student and downloads the reports as zip files.
+Students fill in a questionnaire. Answers are stored in Postgres. It is live on Vercel for students, and localhost is kept for testing. An admin page generates an AI report per student and downloads the reports as zip files.
 
 ## Stack
 
-Node 24, ESM, no framework. The only dependency is `@google/genai` (Gemini SDK).
+Node 24, ESM, no framework. Dependencies: `@google/genai` (Gemini), `@neondatabase/serverless` (live DB), `@electric-sql/pglite` (local DB).
 
-- `node:http` for the server, `node:sqlite` (`DatabaseSync`) for the database, `zlib` for zip files.
+- `node:http` for the server, `zlib` for zip files.
+- Database: `openDb()` in `server.js` returns `{ query(text, params) -> rows }`.
+  - With `DATABASE_URL` set (Vercel production and preview) it uses Neon Postgres.
+  - Without it (localhost and tests) it uses PGlite, an embedded Postgres stored in `.pgdata/` (`PGLITE_DIR`; tests use `memory://`).
+  - Write plain Postgres SQL that runs on both: `$1` parameters, no SQLite syntax.
+  - Saving a response is one atomic SQL statement (a CTE with `jsonb_to_recordset`), because the Neon HTTP driver has no interactive transactions.
 - Plain HTML, CSS and JS in `public/`, with no build step. Edits to `public/` show on browser refresh. Edits to `server.js` need a restart.
 - Keep it this way: don't add Express, ORMs, React or zip libraries.
 
 ## Commands
 
 - `npm start` runs `node --env-file-if-exists=.env server.js`.
-- `npm test` runs `node --test`. The tests start the server on a random port with a temporary DB and replace `ai.report` with a stub, so they never call the real API.
-- Port 3000. The SQLite "experimental" warning on start is normal.
+- `npm test` runs `node --test`. The tests start the server on a random port with an in-memory PGlite DB and replace `ai.report` with a stub, so they never call the real API.
+- Port 3000. Local `.env` has no `DATABASE_URL` on purpose, so localhost never writes to the live database.
 
 ## Files
 
 | File | Contents |
 |---|---|
-| `server.js` | The whole backend: schema and migrations, validation, routes, Basic-auth admin, AI call, zip writer (`makeZip`) |
+| `server.js` | The whole backend: DB setup and schema, validation, routes, Basic-auth admin, AI call, zip writer (`makeZip`). `export default server` is what Vercel runs; locally it calls `listen` |
+| `vercel.json` | `includeFiles` bundles `public/**` and `questions.json` with the `server.js` function, which reads them at runtime. Without it, the live site fails |
+| `.vercelignore` | Keeps `.env`, `data.db` and `.pgdata` out of uploads |
 | `questions.json` | Form config: title, intro, `reportPrompt` (AI system prompt, never sent to the browser), `questions[]` |
-| `public/index.html`, `app.js` | Student form, rendered from `/api/form` |
+| `public/index.html`, `form.js` | Student form, rendered from `/api/form`. Don't name browser scripts `app.js`, `index.js` or `server.js`: Vercel may run them as the server |
 | `public/admin.html`, `admin.js` | Admin table (10 per page), report buttons, dialog with answers and report |
 | `public/style.css` | Shared styles. Admin-only styles are inline in `admin.html` |
 | `server.test.js` | Tests |
-| `.env` | `ADMIN_PASSWORD`, `GEMINI_API_KEY`, `PORT`. Private and gitignored: never print or commit its values |
+| `.env` | Local settings: `ADMIN_PASSWORD`, `GEMINI_API_KEY`, `PORT`, plus a commented note of the live admin password. Private and gitignored: never print or commit its values |
+| `data.db` | Old SQLite file from before the move to Postgres (test data only). No longer used |
 
 Question types: `text`, `textarea`, `choice` (`options`), `scale` (`max`, `minLabel`, `maxLabel`). Each question has `id`, `label`, `required` and an optional `help`.
 
-## Data (`data.db`)
+## Data (Postgres)
 
 - `respondents(id, name, roll_no, submitted_at, report, report_at, report_model)`. `report_model` is the Gemini model that actually wrote the report, since the fallback chain can switch models. Students give a name and roll number; there is no email.
 - `answers(respondent_id, position, question_id, question, answer)`. The question text is copied in, so old answers survive edits to `questions.json`.
-- Times are stored as SQLite UTC text (`datetime('now')`).
-- Schema changes go in the migration block after `CREATE TABLE` in `server.js`: check `PRAGMA table_info`, then `ALTER TABLE`. The live DB holds real data, so never drop or recreate tables.
+- `id` is an `integer` identity. Times are `timestamptz` and reach the browser as ISO strings.
+- For schema changes, add `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` after the `CREATE TABLE`s. The live DB holds real student data, so never drop or recreate tables.
 
 ## Routes
 
@@ -44,6 +52,7 @@ Question types: `text`, `textarea`, `choice` (`options`), `scale` (`max`, `minLa
   - `GET /admin/api/respondents?page=&q=`: paged list, 10 per page, searches name or roll number.
   - `GET /admin/api/respondents/:id`: one student's answers and report.
   - `POST /admin/api/respondents/:id/report`: generates a report and saves it.
+  - `DELETE /admin/api/respondents/:id`: permanently deletes a student. Their answers go too (`ON DELETE CASCADE`). The admin page asks for confirmation first.
   - `GET /admin/api/reports.zip?ids=1,2`: zip of saved reports. With no `ids`, all saved reports.
   - `GET /admin/api/export.json`: all responses.
 - Admin POSTs must send `Content-Type: application/json`. This blocks cross-site form CSRF, which would otherwise trigger paid AI calls. Keep the check.
@@ -70,3 +79,11 @@ Plain editorial look, chosen so the site doesn't look AI-generated. Keep it that
 - 3px corner radius, 1px rules.
 - No gradients, emoji, heavy shadows or purple.
 - Keep accessibility: labels, fieldset/legend for radio groups, `aria-invalid`, visible focus outlines.
+
+## Deployment (Vercel)
+
+- Vercel project `questionnaire` in team `minerva-dfdc`. This folder is linked through `.vercel/`.
+- Deploy to production with `npx vercel@latest deploy --prod`. The Vercel CLI isn't installed globally, so use `npx`. The GitHub repo isn't connected to Vercel, so pushing to GitHub doesn't deploy.
+- Production environment variables: `DATABASE_URL` and related vars from the Neon integration (`questionnaire-db`, connected to production and preview only), plus `GEMINI_API_KEY` and `ADMIN_PASSWORD` (sensitive).
+- The live admin password is different from the local one.
+- Never run `vercel env pull` into `.env`. It would point localhost at the live database.

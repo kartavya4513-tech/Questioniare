@@ -22,17 +22,22 @@ Edit `questions.json`, then restart. Question types: `text`, `textarea`, `choice
 
 ## Data
 
-Everything is saved in `data.db` (SQLite):
+- **Online:** Neon Postgres, set up through Vercel.
+- **Locally:** an embedded Postgres stored in `.pgdata/`. It is only for testing and is separate from the live data.
 
+Tables:
 - `respondents`: id, name, roll_no, submitted_at, report, report_at, report_model
-- `answers`: respondent_id, question_id, question (the text at the time), answer
+- `answers`: respondent_id, position, question_id, question (the text at the time), answer
+
+## Online version
+
+Deploy with `npx vercel@latest deploy --prod`. Settings for the live site are stored in Vercel, not in `.env`.
 
 ## AI reports
 
 The admin page lists 10 students per page. **Generate report** writes one student's report with Google Gemini (`gemini-4-hydrogen`) and saves it in the database. **Generate reports for this page** writes the missing ones for those 10 students, then downloads a zip file. Each file is named `Name - RollNo.txt`.
 **Download all reports (.zip)** gives you every saved report at any time. Each report costs a few cents of API usage.
 
-Back up `data.db`. It is the only copy of the responses.
 
 ## Test
 

@@ -1,6 +1,6 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const fmt = (utc) => (utc ? new Date(utc.replace(' ', 'T') + 'Z').toLocaleString() : '');
+const fmt = (t) => (t ? new Date(t).toLocaleString() : '');
 
 const state = { page: 1, q: '', items: [], pages: 1 };
 const busy = new Map(); // id -> 'generating' | error message
@@ -40,6 +40,7 @@ function render() {
         <td class="act">
           ${p.report_at ? '<button class="small secondary" data-act="view">View</button>' : ''}
           <button class="small" data-act="generate" ${busy.get(p.id) === 'generating' ? 'disabled' : ''}>${p.report_at ? 'Regenerate' : 'Generate report'}</button>
+          <button class="small danger" data-act="delete" aria-label="Delete response from ${esc(p.name)}">Delete</button>
         </td>
       </tr>`).join('')
     : `<tr><td colspan="5" class="empty">${state.q ? 'No one matches that search.' : 'No responses yet.'}</td></tr>`;
@@ -113,6 +114,19 @@ $('#rows').addEventListener('click', async (e) => {
     say('');
     if (await generate(id)) say('Report generated.');
     return;
+  }
+  if (btn.dataset.act === 'delete') {
+    const p = state.items.find((x) => x.id === id);
+    if (!confirm(`Delete the response from ${p.name} (roll no. ${p.roll_no})?\n\nTheir answers and report will be permanently removed. This can't be undone.`)) return;
+    btn.disabled = true;
+    const res = await fetch(location.origin + `/admin/api/respondents/${id}`, { method: 'DELETE' }).catch(() => null);
+    if (!res?.ok) {
+      btn.disabled = false;
+      return say('Could not delete that response. Try again.', true);
+    }
+    busy.delete(id);
+    say(`Deleted the response from ${p.name}.`);
+    return load();
   }
   const r = await (await fetch(location.origin + `/admin/api/respondents/${id}`)).json();
   $('#dlg-title').textContent = r.name;
