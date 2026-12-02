@@ -15,22 +15,57 @@ const auth = { Authorization: 'Basic ' + Buffer.from('admin:secret').toString('b
 const json = { ...auth, 'Content-Type': 'application/json' };
 test.after(() => server.close());
 
+const SCIENCE = 'Science (e.g., PCM / PCB / other combinations, as offered by the school)';
 const good = {
   name: 'Asha Patel',
   roll_no: '21CS042',
+  declaration: true,
   answers: {
-    year: 'Second year', favourite_subject: 'Physics', confidence: '4', study_hours: '5–10',
-    challenge: 'Time management', motivation: 'My family', learning_style: 'Hands-on practice',
+    class: 'X', section: 'B', age: '15', gender: 'Female',
+    enjoy_subjects: ['Mathematics', 'Science'],
+    enjoy_activities: ['Solving numerical or logical problems'],
+    preferred_work: 'Exploring science, research or technology',
+    strengths: ['I am good at mathematics and logical reasoning.'],
+    challenging: ['Languages', 'Other'], challenging_other: 'Drawing',
+    learn_more: ['Physics, Chemistry, Biology or other sciences'],
+    career_in_mind: 'Yes', career_name: 'Aerospace engineer',
+    dream_profession: 'Engineer / Technologist (IT, Software, AI, Core Engineering)',
+    stream_reason: 'Career goal',
+    stream_first: SCIENCE,
+    stream_why: 'I like physics and maths.',
+    meet_counsellor: 'Maybe',
   },
 };
 const post = (body) => fetch(`${base}/api/submit`, { method: 'POST', body: JSON.stringify(body) });
 const list = async (q = '') => (await fetch(`${base}/admin/api/respondents?${q}`, { headers: auth })).json();
 
 test('rejects missing and invalid answers', async () => {
-  const res = await post({ ...good, roll_no: ' ', answers: { ...good.answers, year: 'Tenth year', confidence: '9', motivation: '' } });
+  const res = await post({
+    ...good, roll_no: ' ', declaration: false,
+    answers: {
+      ...good.answers, class: 'XI', age: '9', career_name: '',
+      enjoy_subjects: ['Mathematics', 'Science', 'Social Science', 'Art / Music / Design'], // max 3
+      challenging_other: '', // "Other" ticked without text
+      stream_second: SCIENCE, // same as first preference
+      stream_why: '',
+    },
+  });
   assert.equal(res.status, 422);
   const { errors } = await res.json();
-  assert.deepEqual(Object.keys(errors).sort(), ['confidence', 'motivation', 'roll_no', 'year']);
+  assert.deepEqual(Object.keys(errors).sort(), [
+    'age', 'career_name', 'challenging', 'class', 'declaration', 'enjoy_subjects', 'roll_no', 'stream_second', 'stream_why',
+  ]);
+});
+
+test('skips a follow-up that does not apply', async () => {
+  const res = await post({ ...good, roll_no: 'P1', answers: { ...good.answers, career_in_mind: 'No', career_name: 'ignored' } });
+  assert.equal(res.status, 201);
+  const { items } = await list('q=P1');
+  const detail = await (await fetch(`${base}/admin/api/respondents/${items[0].id}`, { headers: auth })).json();
+  const byId = Object.fromEntries(detail.answers.map((a) => [a.question_id, a.answer]));
+  assert.equal(byId.career_name, undefined);
+  assert.equal(byId.challenging, 'Languages; Other: Drawing');
+  await fetch(`${base}/admin/api/respondents/${items[0].id}`, { method: 'DELETE', headers: auth });
 });
 
 test('saves responses and pages them 10 at a time', async () => {
@@ -81,7 +116,7 @@ test('deletes a response and its answers, admin only', async () => {
 test('public form config does not leak the report prompt', async () => {
   const cfg = await (await fetch(`${base}/api/form`)).json();
   assert.equal(cfg.reportPrompt, undefined);
-  assert.ok(cfg.questions.length > 0);
+  assert.ok(cfg.sections.length > 0 && cfg.declaration);
 });
 
 test('downloads all responses as an Excel file', async () => {

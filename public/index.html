@@ -20,23 +20,12 @@
     </header>
 
     <form id="form" novalidate>
-      <section class="block">
-        <h2 class="block-title">About you</h2>
-        <div class="field">
-          <label for="name">Full name</label>
-          <input id="name" name="name" autocomplete="name" required maxlength="200" aria-describedby="err-name">
-          <p class="error" id="err-name"></p>
-        </div>
-        <div class="field">
-          <label for="roll_no">Roll number</label>
-          <input id="roll_no" name="roll_no" autocomplete="off" required maxlength="50" aria-describedby="err-roll_no">
-          <p class="error" id="err-roll_no"></p>
-        </div>
-      </section>
+      <div id="sections"></div>
 
       <section class="block">
-        <h2 class="block-title">Questions</h2>
-        <ol class="questions" id="questions"></ol>
+        <h2 class="block-title">Declaration</h2>
+        <label class="choice declaration"><input type="checkbox" id="declaration" name="declaration" aria-describedby="err-declaration"><span id="declaration-text"></span></label>
+        <p class="error" id="err-declaration"></p>
       </section>
 
       <div class="actions">

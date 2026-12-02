@@ -17,7 +17,7 @@ Keep `.env` private and never share or commit it.
 
 ## Change the questions
 
-Edit `questions.json`, then restart. Question types: `text`, `textarea`, `choice` (needs `options`), `scale` (`max`, `minLabel`, `maxLabel`).
+Edit `questions.json`, then restart. The questions are grouped in `sections`. Question types: `text`, `textarea`, `number`, `choice`, `checkbox` (with `max` for "tick up to N"). Add `"other": true` for an "Other: ___" option, `showIf` for a follow-up question.
 `reportPrompt` is the instruction sent to the AI along with a person's answers. Students never see it.
 
 ## Data

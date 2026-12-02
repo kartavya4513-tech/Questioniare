@@ -10,6 +10,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 const PAGE_SIZE = 10;
 const form = JSON.parse(await readFile(path.join(root, 'questions.json'), 'utf8'));
+const questions = form.sections.flatMap((s) => s.questions);
 
 // Online (Vercel) uses Neon Postgres via DATABASE_URL. Locally, with no DATABASE_URL, an embedded
 // Postgres (PGlite) stores test data in .pgdata/, so localhost never touches the live data.
@@ -62,15 +63,44 @@ export function validate(body) {
   if (!name || name.length > 200) errors.name = 'Please enter your full name.';
   if (!roll || roll.length > 50) errors.roll_no = 'Please enter your roll number.';
 
+  if (body?.declaration !== true) errors.declaration = 'Please confirm the declaration.';
+
+  const given = body?.answers ?? {};
+  const str = (v) => (typeof v === 'string' ? v.trim() : '');
   const answers = [];
-  form.questions.forEach((q, i) => {
-    const a = String(body?.answers?.[q.id] ?? '').trim();
-    if (!a) {
-      if (q.required) errors[q.id] = 'This question needs an answer.';
-    } else if (a.length > 5000) errors[q.id] = 'Please keep this under 5,000 characters.';
-    else if (q.type === 'choice' && !q.options.includes(a)) errors[q.id] = 'Please choose one of the options.';
-    else if (q.type === 'scale' && !(/^\d+$/.test(a) && a >= 1 && a <= (q.max || 5))) errors[q.id] = 'Please choose a point on the scale.';
-    else answers.push({ position: i, question_id: q.id, question: q.label, answer: a });
+  questions.forEach((q, i) => {
+    if (q.showIf && str(given[q.showIf.question]) !== q.showIf.equals) return; // follow-up not shown
+    const options = q.other ? [...q.options, 'Other'] : q.options;
+    const other = str(given[`${q.id}_other`]).slice(0, 500);
+    const withOther = (o) => (o === 'Other' ? `Other: ${other}` : o);
+    let a;
+    if (q.type === 'checkbox') {
+      const picked = [...new Set((Array.isArray(given[q.id]) ? given[q.id] : []).map(str).filter(Boolean))];
+      if (!picked.length) {
+        if (q.required) errors[q.id] = 'Please tick at least one option.';
+        return;
+      }
+      if (!picked.every((o) => options.includes(o))) return (errors[q.id] = 'Please choose from the options.');
+      if (q.max && picked.length > q.max) return (errors[q.id] = `Please tick at most ${q.max}.`);
+      if (picked.includes('Other') && !other) return (errors[q.id] = 'Please write what "Other" means.');
+      a = options.filter((o) => picked.includes(o)).map(withOther).join('; ');
+    } else {
+      a = str(given[q.id]);
+      if (!a) {
+        if (q.required) errors[q.id] = 'This question needs an answer.';
+        return;
+      }
+      if (a.length > (q.maxLength || 5000)) return (errors[q.id] = `Please keep this under ${q.maxLength || 5000} characters.`);
+      if (q.type === 'choice') {
+        if (!options.includes(a)) return (errors[q.id] = 'Please choose one of the options.');
+        if (a === 'Other' && !other) return (errors[q.id] = 'Please write what "Other" means.');
+        if (q.notEqual && a === str(given[q.notEqual])) return (errors[q.id] = 'Please choose a different option from your first preference.');
+        a = withOther(a);
+      }
+      if (q.type === 'number' && !(/^\d+$/.test(a) && +a >= q.min && +a <= q.max))
+        return (errors[q.id] = `Please enter a number from ${q.min} to ${q.max}.`);
+    }
+    answers.push({ position: i, question_id: q.id, question: q.label, answer: a });
   });
   return { errors, name, roll, answers };
 }
@@ -251,13 +281,13 @@ export function makeXlsx(header, rows) {
 
 // One row per student, one column per question (current questions first, then any older ones).
 function responsesXlsx(all) {
-  const questions = form.questions.map((q) => [q.id, q.label]);
+  const cols = questions.map((q) => [q.id, q.label]);
   for (const r of all)
-    for (const a of r.answers) if (!questions.some(([id]) => id === a.question_id)) questions.push([a.question_id, a.question]);
-  const header = ['Name', 'Roll number', 'Submitted', ...questions.map(([, label]) => label), 'Report', 'Report model', 'Report generated'];
+    for (const a of r.answers) if (!cols.some(([id]) => id === a.question_id)) cols.push([a.question_id, a.question]);
+  const header = ['Name', 'Roll number', 'Submitted', ...cols.map(([, label]) => label), 'Report', 'Report model', 'Report generated'];
   const rows = all.map((r) => {
     const byId = Object.fromEntries(r.answers.map((a) => [a.question_id, a.answer]));
-    return [r.name, r.roll_no, utc(r.submitted_at), ...questions.map(([id]) => byId[id] ?? ''), r.report, r.report_model, utc(r.report_at)];
+    return [r.name, r.roll_no, utc(r.submitted_at), ...cols.map(([id]) => byId[id] ?? ''), r.report, r.report_model, utc(r.report_at)];
   });
   return makeXlsx(header, rows);
 }

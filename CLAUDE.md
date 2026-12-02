@@ -36,7 +36,14 @@ Node 24, ESM, no framework. Dependencies: `@google/genai` (Gemini), `@neondataba
 | `.env` | Local settings: `ADMIN_PASSWORD`, `GEMINI_API_KEY`, `PORT`, plus a commented note of the live admin password. Private and gitignored: never print or commit its values |
 | `data.db` | Old SQLite file from before the move to Postgres (test data only). No longer used |
 
-Question types: `text`, `textarea`, `choice` (`options`), `scale` (`max`, `minLabel`, `maxLabel`). Each question has `id`, `label`, `required` and an optional `help`.
+The form is the school's stream-guidance questionnaire for Classes IX and X (Minerva Sr. Sec. School). `questions.json` has `sections[]`: Section A student info (`identity: true`, so name and roll no are shown there), B interests, C stream preference, D parent input. It also has a `declaration`: the student must tick it, and the server checks `declaration === true`. `server.js` flattens the sections into `questions`.
+
+Question types: `text` (`maxLength`), `textarea`, `number` (`min`, `max`), `choice` (`options`), `checkbox` (`options`, optional `max`). Each question has `id`, `label`, `required` and an optional `help`. Other flags:
+- `other: true` adds an "Other" option with a text box. The answer is sent as `<id>_other` and stored as `Other: text`.
+- `showIf: {question, equals}` marks a follow-up. When the follow-up is hidden, it is skipped.
+- `notEqual: "<id>"` means the answer must differ from that question's answer (e.g. the second stream preference).
+
+Checkbox answers are stored as one string joined with `; `.
 
 ## Data (Postgres)
 

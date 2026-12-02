@@ -1,69 +1,82 @@
 {
-  "organisation": "Student Survey",
-  "title": "Student Learning Questionnaire",
-  "intro": "This takes about ten minutes. There are no right or wrong answers — write as much or as little as feels honest. Your responses are read only by your coordinator.",
-  "reportPrompt": "You are an experienced student counsellor. Using the questionnaire answers below, write a concise report on this student: their strengths, the challenges they describe, what motivates them, and three specific, practical recommendations. Quote their own words where useful. Do not invent facts that are not in the answers. Write plain text with short headings in capitals; do not use Markdown symbols such as # or *.",
-  "questions": [
+  "organisation": "Minerva Sr. Sec. School, Ghumarwin",
+  "title": "Questionnaire for Students of Classes IX and X",
+  "intro": "Tick the option(s) that best describe you. You may select more than one where indicated. There are no right or wrong answers.",
+  "declaration": "I have answered the questions honestly. I understand that this questionnaire is intended to guide discussion and does not by itself guarantee admission to a particular stream. Final stream allocation will depend on the school's subject offerings, eligibility criteria and counselling process.",
+  "reportPrompt": "You are an experienced school career and stream-guidance counsellor at an Indian senior secondary school (CBSE/HPBOSE context). A Class IX or X student has filled in a stream-preference questionnaire. Using only their answers below, write a concise guidance report for the counsellor and parents with these headings: SUMMARY, INTERESTS AND STRENGTHS, AREAS OF DIFFICULTY, CAREER ASPIRATIONS, STREAM FIT, RECOMMENDATION, NEXT STEPS. In STREAM FIT, compare the stream the student chose with what their interests, strengths and career goals suggest, and point out any mismatch, including with the parent's suggested stream and any sign of parent or peer pressure. In RECOMMENDATION, suggest the most suitable stream (and subject combination where relevant) with clear reasons, and say whether a counselling meeting is advisable. Be encouraging and practical. This is guidance only, not a final decision. Quote the student's own words where useful. Do not invent facts that are not in the answers. Write plain text with short headings in capitals; do not use Markdown symbols such as # or *.",
+  "sections": [
     {
-      "id": "year",
-      "label": "Which year of study are you in?",
-      "type": "choice",
-      "options": ["First year", "Second year", "Third year", "Fourth year or above"],
-      "required": true
+      "title": "Section A: Student information",
+      "identity": true,
+      "questions": [
+        { "id": "class", "label": "Class", "type": "choice", "options": ["IX", "X"], "required": true },
+        { "id": "section", "label": "Section", "type": "text", "maxLength": 10, "required": true },
+        { "id": "age", "label": "Age (years)", "type": "number", "min": 10, "max": 20, "required": true },
+        { "id": "gender", "label": "Sex / Gender", "type": "choice", "options": ["Male", "Female"], "required": true }
+      ]
     },
     {
-      "id": "favourite_subject",
-      "label": "Which subject do you enjoy most, and why?",
-      "type": "textarea",
-      "required": true
+      "title": "Section B: Your interests and preferences",
+      "questions": [
+        {
+          "id": "enjoy_subjects", "label": "Which subjects do you enjoy the most?", "type": "checkbox", "max": 3, "required": true,
+          "options": ["Mathematics", "Science", "English / Languages", "Social Science", "Computer / Information Technology", "Art / Music / Design", "Physical Education / Sports", "Business / Financial Literacy"]
+        },
+        {
+          "id": "enjoy_activities", "label": "Which activities do you enjoy most?", "type": "checkbox", "max": 3, "required": true,
+          "options": ["Solving numerical or logical problems", "Conducting experiments and finding out how things work", "Reading, writing, debating or learning languages", "Understanding society, history, people and cultures", "Managing money, planning or running a business", "Drawing, designing, creating or performing", "Working with computers or technology", "Helping people or working in a team"]
+        },
+        {
+          "id": "preferred_work", "label": "What kind of work would you prefer?", "type": "choice", "required": true,
+          "options": ["Working with numbers, data and calculations", "Exploring science, research or technology", "Communicating, teaching, writing or law-related work", "Business, finance, management or entrepreneurship", "Creative, artistic or design-related work", "Public service, social work or community-related work", "Practical, technical or skill-based work"]
+        },
+        {
+          "id": "strengths", "label": "Which statement describes your strengths best?", "type": "checkbox", "required": true,
+          "options": ["I am good at mathematics and logical reasoning.", "I understand scientific concepts and enjoy experiments.", "I express ideas clearly through speaking or writing.", "I understand people, society and current affairs.", "I am organised and good at planning or handling money.", "I am imaginative and enjoy creating things.", "I learn best by doing practical activities."]
+        },
+        {
+          "id": "challenging", "label": "Which subjects or activities do you find challenging or less interesting?", "type": "checkbox", "other": true, "required": false,
+          "options": ["Mathematics", "Science", "Languages", "Social Science", "Computer / Technology", "Business-related topics", "Art / Creative activities"]
+        },
+        {
+          "id": "learn_more", "label": "What would you like to learn more about?", "type": "checkbox", "required": true,
+          "options": ["Physics, Chemistry, Biology or other sciences", "Mathematics, statistics or computer science", "Economics, accounts, business or finance", "History, political science, geography or sociology", "Literature, languages, media or communication", "Fine arts, design, music or performing arts", "Vocational, technical or job-oriented skills"]
+        },
+        { "id": "career_in_mind", "label": "Do you have a career or profession in mind?", "type": "choice", "options": ["Yes", "No", "Not sure yet"], "required": true },
+        { "id": "career_name", "label": "If yes, please write it", "type": "text", "maxLength": 200, "required": true, "showIf": { "question": "career_in_mind", "equals": "Yes" } },
+        {
+          "id": "dream_profession", "label": "If you had complete freedom to choose your future, which direction would you take or which profession attracts you most?", "type": "choice", "other": true, "required": true,
+          "options": ["Doctor / Healthcare Professional (Medicine, Surgery, Pharmacy, Allied Health)", "Engineer / Technologist (IT, Software, AI, Core Engineering)", "Civil Servant / Government Officer (IAS, HAS, Defence, Public Administration)", "Chartered Accountant (CA) / Finance & Banking Professional", "Lawyer / Judge / Legal Professional", "Entrepreneur / Business Leader / Startup Founder", "Teacher / Professor / Academic Researcher", "Scientist / Environmental & Space Researcher", "Designer / Artist / Media & Creative Professional", "Sportsperson / Fitness & Performing Arts Professional", "Skilled Technician / Vocational Specialist"]
+        },
+        {
+          "id": "stream_reason", "label": "What is the main reason for your preferred stream?", "type": "choice", "other": true, "required": true,
+          "options": ["Personal interest", "Strength in particular subjects", "Career goal", "Advice from teachers / parents", "Parent / peer pressure", "Strong academics", "Inspiration from a role model"]
+        }
+      ]
     },
     {
-      "id": "confidence",
-      "label": "How confident do you feel about your studies right now?",
-      "type": "scale",
-      "max": 5,
-      "minLabel": "Not confident",
-      "maxLabel": "Very confident",
-      "required": true
+      "title": "Section C: Stream preference",
+      "intro": "Based on your interests at present, which stream would you like to choose? Choose one first preference and, if you like, a second preference.",
+      "questions": [
+        {
+          "id": "stream_first", "label": "First preference", "type": "choice", "required": true,
+          "options": ["Science (e.g., PCM / PCB / other combinations, as offered by the school)", "Commerce (e.g., Accountancy, Business Studies, Economics)", "Humanities / Arts (e.g., History, Political Science, Geography, Psychology, etc.)", "Vocational / Skill-based stream (as offered by the school)", "Undecided — I need guidance"]
+        },
+        {
+          "id": "stream_second", "label": "Second preference", "type": "choice", "required": false, "notEqual": "stream_first",
+          "options": ["Science (e.g., PCM / PCB / other combinations, as offered by the school)", "Commerce (e.g., Accountancy, Business Studies, Economics)", "Humanities / Arts (e.g., History, Political Science, Geography, Psychology, etc.)", "Vocational / Skill-based stream (as offered by the school)", "Undecided — I need guidance"]
+        },
+        { "id": "stream_why", "label": "Why have you selected this stream?", "type": "textarea", "required": true },
+        { "id": "meet_counsellor", "label": "Would you like to meet a teacher/counsellor to discuss your stream choice?", "type": "choice", "options": ["Yes", "No", "Maybe"], "required": true }
+      ]
     },
     {
-      "id": "study_hours",
-      "label": "Roughly how many hours a week do you study outside class?",
-      "type": "choice",
-      "options": ["Less than 5", "5–10", "10–20", "More than 20"],
-      "required": true
-    },
-    {
-      "id": "challenge",
-      "label": "What is the biggest challenge you face in your studies?",
-      "help": "For example time, a particular subject, focus, or something outside college.",
-      "type": "textarea",
-      "required": true
-    },
-    {
-      "id": "motivation",
-      "label": "What keeps you motivated?",
-      "type": "textarea",
-      "required": true
-    },
-    {
-      "id": "learning_style",
-      "label": "How do you learn best?",
-      "type": "choice",
-      "options": ["Reading and taking notes", "Listening to explanations", "Hands-on practice", "Discussing with others"],
-      "required": true
-    },
-    {
-      "id": "goal",
-      "label": "Where would you like to be in five years?",
-      "type": "textarea",
-      "required": false
-    },
-    {
-      "id": "anything_else",
-      "label": "Is there anything else you would like us to know?",
-      "type": "textarea",
-      "required": false
+      "title": "Section D: Parent/guardian input",
+      "intro": "To be filled in with your parent or guardian.",
+      "questions": [
+        { "id": "parent_stream", "label": "Parent/guardian's suggested stream", "type": "choice", "options": ["Science", "Commerce", "Humanities/Arts", "Vocational", "Undecided"], "required": false },
+        { "id": "parent_comments", "label": "Any comments or guidance you would like the school to consider", "type": "textarea", "required": false }
+      ]
     }
   ]
 }

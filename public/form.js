@@ -3,48 +3,95 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 const form = $('#form');
 const cfg = await (await fetch('/api/form')).json();
+const questions = cfg.sections.flatMap((s) => s.questions);
 
 document.title = cfg.title;
 $('#org').textContent = cfg.organisation || '';
 $('#title').textContent = cfg.title;
 $('#intro').textContent = cfg.intro || '';
+$('#declaration-text').textContent = cfg.declaration;
 
-function control(q) {
+function options(q) {
   const name = `q_${q.id}`;
-  const desc = `err-${q.id}`;
-  if (q.type === 'choice') {
-    return `<div class="choices control">${q.options.map((o) => `
-      <label class="choice"><input type="radio" name="${name}" value="${esc(o)}"><span>${esc(o)}</span></label>`).join('')}
-    </div>`;
-  }
-  if (q.type === 'scale') {
-    const max = q.max || 5;
-    const points = Array.from({ length: max }, (_, i) => i + 1);
-    return `<div class="control"><div class="scale">${points.map((n) => `
-      <label><input type="radio" name="${name}" value="${n}" aria-label="${n} of ${max}"><span>${n}</span></label>`).join('')}
-    </div><div class="scale-ends"><span>${esc(q.minLabel || '')}</span><span>${esc(q.maxLabel || '')}</span></div></div>`;
-  }
-  const tag = q.type === 'textarea' ? 'textarea' : 'input';
-  return `<${tag} class="control" id="${name}" name="${name}" maxlength="5000" aria-describedby="${desc}"${q.required ? ' required' : ''}>${tag === 'textarea' ? '</textarea>' : ''}`;
+  const type = q.type === 'checkbox' ? 'checkbox' : 'radio';
+  const all = q.other ? [...q.options, 'Other'] : q.options;
+  const other = q.other
+    ? `<input class="other-text" name="${name}_other" maxlength="500" aria-label="Other: please specify" placeholder="Please specify" hidden>`
+    : '';
+  return `<div class="choices control">${all.map((o) => `
+    <label class="choice"><input type="${type}" name="${name}" value="${esc(o)}"><span>${esc(o)}</span></label>`).join('')}
+  </div>${other}`;
 }
 
-$('#questions').innerHTML = cfg.questions.map((q) => {
-  const grouped = q.type === 'choice' || q.type === 'scale';
-  const opt = q.required ? '' : '<span class="opt">optional</span>';
-  const help = q.help ? `<p class="help">${esc(q.help)}</p>` : '';
-  const err = `<p class="error" id="err-${q.id}"></p>`;
-  return grouped
-    ? `<li class="question"><fieldset aria-describedby="err-${q.id}"><legend class="label">${esc(q.label)}${opt}</legend>${help}${control(q)}${err}</fieldset></li>`
-    : `<li class="question"><div><label class="label" for="q_${q.id}">${esc(q.label)}${opt}</label>${help}${control(q)}${err}</div></li>`;
-}).join('');
+function input(q) {
+  const name = `q_${q.id}`;
+  const common = `class="control" id="${name}" name="${name}" aria-describedby="err-${q.id}"${q.required ? ' required' : ''}`;
+  if (q.type === 'textarea') return `<textarea ${common} maxlength="5000"></textarea>`;
+  if (q.type === 'number') return `<input ${common} type="number" inputmode="numeric" min="${q.min}" max="${q.max}">`;
+  return `<input ${common} maxlength="${q.maxLength || 5000}">`;
+}
 
-const required = ['name', 'roll_no',...cfg.questions.filter((q) => q.required).map((q) => `q_${q.id}`)];
-function updateProgress() {
+function question(q) {
+  const grouped = q.type === 'choice' || q.type === 'checkbox';
+  const opt = q.required ? '' : '<span class="opt">optional</span>';
+  const hint = q.type === 'checkbox' ? (q.max ? `Tick up to ${q.max}.` : 'Tick all that apply.') : '';
+  const help = q.help || hint ? `<p class="help">${esc(q.help || hint)}</p>` : '';
+  const err = `<p class="error" id="err-${q.id}"></p>`;
+  const cls = `question${q.showIf ? ' follow' : ''}`;
+  const attrs = `class="${cls}" data-id="${q.id}"${q.showIf ? ' hidden' : ''}`;
+  return grouped
+    ? `<li ${attrs}><fieldset aria-describedby="err-${q.id}"><legend class="label">${esc(q.label)}${opt}</legend>${help}${options(q)}${err}</fieldset></li>`
+    : `<li ${attrs}><div><label class="label" for="q_${q.id}">${esc(q.label)}${opt}</label>${help}${input(q)}${err}</div></li>`;
+}
+
+const identity = `
+  <li class="question"><div><label class="label" for="name">Full name</label>
+    <input class="control" id="name" name="name" autocomplete="name" required maxlength="200" aria-describedby="err-name">
+    <p class="error" id="err-name"></p></div></li>
+  <li class="question"><div><label class="label" for="roll_no">Roll number</label>
+    <input class="control" id="roll_no" name="roll_no" autocomplete="off" required maxlength="50" aria-describedby="err-roll_no">
+    <p class="error" id="err-roll_no"></p></div></li>`;
+
+$('#sections').innerHTML = cfg.sections.map((s) => `
+  <section class="block">
+    <h2 class="block-title">${esc(s.title)}</h2>
+    ${s.intro ? `<p class="block-intro">${esc(s.intro)}</p>` : ''}
+    <ol class="questions${s.identity ? ' plain' : ''}">${s.identity ? identity : ''}${s.questions.map(question).join('')}</ol>
+  </section>`).join('');
+
+const visible = (q) => !$(`li[data-id="${q.id}"]`).hidden;
+const value = (data, q) => (q.type === 'checkbox' ? data.getAll(`q_${q.id}`) : String(data.get(`q_${q.id}`) ?? '').trim());
+
+// Show follow-ups, "Other" boxes and tick limits to match the current answers.
+function sync() {
   const data = new FormData(form);
-  const filled = required.filter((n) => String(data.get(n) ?? '').trim()).length;
+  for (const q of questions) {
+    const li = $(`li[data-id="${q.id}"]`);
+    if (q.showIf) li.hidden = String(data.get(`q_${q.showIf.question}`) ?? '') !== q.showIf.equals;
+    if (q.other) {
+      const box = form.elements[`q_${q.id}_other`];
+      const picked = [].concat(value(data, q)).includes('Other');
+      if (box.hidden === picked) box.hidden = !picked;
+    }
+    if (q.type === 'checkbox' && q.max) {
+      const full = data.getAll(`q_${q.id}`).length >= q.max;
+      li.querySelectorAll('input[type=checkbox]').forEach((b) => (b.disabled = full && !b.checked));
+    }
+    if (q.notEqual) {
+      const first = String(data.get(`q_${q.notEqual}`) ?? '');
+      li.querySelectorAll('input[type=radio]').forEach((r) => {
+        r.disabled = r.value === first;
+        if (r.disabled) r.checked = false;
+      });
+    }
+  }
+  const required = [...['name', 'roll_no'].map((n) => String(data.get(n) ?? '').trim()),
+    ...questions.filter((q) => q.required && visible(q)).map((q) => value(data, q)), data.get('declaration') ?? ''];
+  const filled = required.filter((v) => v.length).length;
   $('#progress-bar').style.width = `${(filled / required.length) * 100}%`;
 }
-form.addEventListener('input', updateProgress);
+form.addEventListener('input', sync);
+form.addEventListener('change', sync);
 
 function showErrors(errors) {
   form.querySelectorAll('.error').forEach((p) => (p.textContent = ''));
@@ -59,17 +106,18 @@ function showErrors(errors) {
     first ??= el;
   }
   first?.focus();
-  first?.closest('.field, .question')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  first?.closest('.question, .block')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const data = new FormData(form);
-  const body = {
-    name: data.get('name'),
-    roll_no: data.get('roll_no'),
-    answers: Object.fromEntries(cfg.questions.map((q) => [q.id, data.get(`q_${q.id}`) ?? ''])),
-  };
+  const answers = {};
+  for (const q of questions.filter(visible)) {
+    answers[q.id] = value(data, q);
+    if (q.other) answers[`${q.id}_other`] = String(data.get(`q_${q.id}_other`) ?? '');
+  }
+  const body = { name: data.get('name'), roll_no: data.get('roll_no'), declaration: $('#declaration').checked, answers };
   const btn = $('#submit');
   btn.disabled = true;
   btn.textContent = 'Submitting…';

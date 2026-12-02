@@ -40,7 +40,7 @@ h1 { font: 500 44px/1.1 var(--serif); letter-spacing: -.01em; margin: 0 0 16px; 
 .field { margin-bottom: 24px; }
 label, legend { display: block; font-weight: 500; margin-bottom: 8px; padding: 0; }
 
-input[type="text"], input:not([type]), input[type="search"], textarea {
+input[type="text"], input:not([type]), input[type="search"], input[type="number"], textarea {
   width: 100%; padding: 11px 13px; font: inherit; color: inherit;
   background: var(--surface); border: 1px solid var(--rule); border-radius: 3px;
   transition: border-color .15s;
@@ -52,9 +52,18 @@ input:focus-visible, textarea:focus-visible, button:focus-visible, .choice input
 }
 [aria-invalid="true"] { border-color: var(--error) !important; }
 
-.questions { list-style: none; margin: 0; padding: 0; counter-reset: q; }
+#form { counter-reset: q; }
+.questions { list-style: none; margin: 0; padding: 0; }
+.block-intro { margin: -8px 0 24px; color: var(--muted); }
 .question { counter-increment: q; display: grid; grid-template-columns: 44px 1fr; padding: 28px 0; border-bottom: 1px solid var(--rule); }
 .question:first-child { padding-top: 0; }
+.question[hidden] { display: none; }
+.question.follow { counter-increment: none; padding-top: 0; }
+.question.follow::before { content: ""; }
+.plain .question { counter-increment: none; grid-template-columns: 1fr; padding: 16px 0; }
+.plain .question::before { content: none; }
+.plain .question .label { font: 500 16px/1.4 var(--sans); }
+input[type="number"] { max-width: 120px; }
 .question::before {
   content: counter(q, decimal-leading-zero);
   font: 400 15px/1.9 var(--serif); color: var(--muted); font-variant-numeric: tabular-nums;
@@ -76,6 +85,11 @@ input:focus-visible, textarea:focus-visible, button:focus-visible, .choice input
   content: ""; flex: none; width: 14px; height: 14px; border-radius: 50%;
   border: 1px solid #a8a396; background: var(--surface); transition: box-shadow .15s, border-color .15s;
 }
+.choice input[type="checkbox"] + span::before { border-radius: 2px; }
+.choice input:disabled + span { opacity: .45; cursor: not-allowed; }
+.other-text { margin-top: 8px; }
+.declaration span { align-items: flex-start; line-height: 1.5; }
+.declaration span::before { margin-top: 4px; }
 .choice:hover span { border-color: #bdb8ab; }
 .choice input:checked + span { border-color: var(--accent); background: var(--accent-soft); }
 .choice input:checked + span::before { border-color: var(--accent); box-shadow: inset 0 0 0 3px var(--surface), inset 0 0 0 8px var(--accent); }
