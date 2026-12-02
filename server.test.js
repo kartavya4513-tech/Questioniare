@@ -83,3 +83,37 @@ test('public form config does not leak the report prompt', async () => {
   assert.equal(cfg.reportPrompt, undefined);
   assert.ok(cfg.questions.length > 0);
 });
+
+test('downloads all responses as an Excel file', async () => {
+  const res = await fetch(`${base}/admin/api/responses.xlsx`, { headers: auth });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /spreadsheetml/);
+  const buf = Buffer.from(await res.arrayBuffer());
+  assert.equal(buf.readUInt32LE(0), 0x04034b50);
+  assert.ok(buf.includes('xl/worksheets/sheet1.xml'));
+  assert.equal((await fetch(`${base}/admin/api/responses.xlsx`)).status, 401);
+});
+
+test('makeXlsx escapes text and names columns past Z', async () => {
+  const { makeXlsx } = await import('./server.js');
+  const zlib = await import('node:zlib');
+  const header = Array.from({ length: 30 }, (_, i) => `Q${i}`);
+  const buf = makeXlsx(header, [['=1+1 <b>&"', 'x\u0001y']]);
+  // Find the sheet's local file entry and inflate it.
+  const at = buf.indexOf('xl/worksheets/sheet1.xml');
+  const nameLen = buf.readUInt16LE(at - 4);
+  const size = buf.readUInt32LE(at - 12);
+  const sheet = zlib.inflateRawSync(buf.subarray(at + nameLen, at + nameLen + size)).toString();
+  assert.ok(sheet.includes('r="AD1"')); // 30th column
+  assert.ok(sheet.includes('=1+1 &lt;b&gt;&amp;&quot;')); // text, not a formula, safely escaped
+  assert.ok(sheet.includes('>xy<')); // control character removed
+});
+
+test('deletes all responses, admin only', async () => {
+  assert.ok((await list()).total > 0);
+  assert.equal((await fetch(`${base}/admin/api/respondents`, { method: 'DELETE' })).status, 401);
+  const res = await fetch(`${base}/admin/api/respondents`, { method: 'DELETE', headers: auth });
+  assert.equal(res.status, 200);
+  assert.ok((await res.json()).deleted > 0);
+  assert.equal((await list()).total, 0);
+});

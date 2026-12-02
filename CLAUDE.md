@@ -55,6 +55,11 @@ Question types: `text`, `textarea`, `choice` (`options`), `scale` (`max`, `minLa
   - `DELETE /admin/api/respondents/:id`: permanently deletes a student. Their answers go too (`ON DELETE CASCADE`). The admin page asks for confirmation first.
   - `GET /admin/api/reports.zip?ids=1,2`: zip of saved reports. With no `ids`, all saved reports.
   - `GET /admin/api/export.json`: all responses.
+  - `GET /admin/api/responses.xlsx`: all responses as Excel, one row per student and one column per question.
+    - Built by `makeXlsx`, which writes raw XML parts and zips them with `makeZip`. Don't add an Excel library.
+    - All cells are inline strings, so a typed `=` never becomes a formula.
+  - `DELETE /admin/api/respondents` (no id): deletes **every** response. The page makes the admin type `DELETE` first.
+    - Route order matters: the paged list route only matches `GET`.
 - Admin POSTs must send `Content-Type: application/json`. This blocks cross-site form CSRF, which would otherwise trigger paid AI calls. Keep the check.
 - In `admin.js`, fetch with `location.origin + path`. Relative URLs fail if the page URL contains credentials.
 

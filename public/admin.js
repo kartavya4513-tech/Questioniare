@@ -144,6 +144,22 @@ $('#rows').addEventListener('click', async (e) => {
   $('#dlg').showModal();
 });
 
+$('#delete-all').addEventListener('click', async () => {
+  const typed = prompt(
+    'This permanently deletes EVERY response, with all answers and AI reports. It cannot be undone.\n\n' +
+      'Download the Excel file first if you want a copy.\n\nType DELETE to confirm:',
+  );
+  if (typed === null) return;
+  if (typed.trim() !== 'DELETE') return say('Nothing was deleted: you need to type DELETE exactly.', true);
+  const res = await fetch(location.origin + '/admin/api/respondents', { method: 'DELETE' }).catch(() => null);
+  if (!res?.ok) return say('Could not delete the responses. Try again.', true);
+  const { deleted } = await res.json();
+  busy.clear();
+  state.page = 1;
+  say(`Deleted ${deleted} ${deleted === 1 ? 'response' : 'responses'}.`);
+  load();
+});
+
 $('#dlg-close').addEventListener('click', () => $('#dlg').close());
 $('#prev').addEventListener('click', () => { state.page--; load(); });
 $('#next').addEventListener('click', () => { state.page++; load(); });

@@ -49,6 +49,11 @@ const getRespondent = (id) => one('SELECT * FROM respondents WHERE id = $1', [id
 const getAnswers = (id) =>
   db.query('SELECT question_id, question, answer FROM answers WHERE respondent_id = $1 ORDER BY position', [id]);
 const search = '(name ILIKE $1 OR roll_no ILIKE $1)';
+const allResponses = () =>
+  db.query(
+    `SELECT r.*, coalesce(json_agg(json_build_object('question_id', a.question_id, 'question', a.question, 'answer', a.answer) ORDER BY a.position) FILTER (WHERE a.respondent_id IS NOT NULL), '[]') AS answers
+     FROM respondents r LEFT JOIN answers a ON a.respondent_id = r.id GROUP BY r.id ORDER BY r.id DESC`,
+  );
 
 export function validate(body) {
   const errors = {};
@@ -209,6 +214,54 @@ function reportsZip(rows) {
   return makeZip(files);
 }
 
+// --- Excel (.xlsx) -------------------------------------------------------------
+// An .xlsx file is a zip of XML parts, so makeZip is enough. All cells are text (inline strings),
+// which also means Excel never runs anything a student typed as a formula.
+const xml = (v) =>
+  String(v ?? '')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
+    .slice(0, 32767) // Excel's limit per cell
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const colName = (i) => (i >= 26 ? colName(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + (i % 26));
+
+export function makeXlsx(header, rows) {
+  const cell = (v, c, r, style = '') => `<c r="${colName(c)}${r}" t="inlineStr"${style}><is><t xml:space="preserve">${xml(v)}</t></is></c>`;
+  const line = (vals, r, style) => `<row r="${r}">${vals.map((v, c) => cell(v, c, r, style)).join('')}</row>`;
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+<cols>${header.map((_, i) => `<col min="${i + 1}" max="${i + 1}" width="${i < 3 ? 22 : 40}" customWidth="1"/>`).join('')}</cols>
+<sheetData>${line(header, 1, ' s="1"')}${rows.map((vals, i) => line(vals, i + 2, '')).join('')}</sheetData>
+</worksheet>`;
+  const parts = {
+    '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    '_rels/.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Responses" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>`,
+    'xl/worksheets/sheet1.xml': sheet,
+  };
+  return makeZip(Object.entries(parts).map(([name, data]) => ({ name, data: Buffer.from(data, 'utf8') })));
+}
+
+// One row per student, one column per question (current questions first, then any older ones).
+function responsesXlsx(all) {
+  const questions = form.questions.map((q) => [q.id, q.label]);
+  for (const r of all)
+    for (const a of r.answers) if (!questions.some(([id]) => id === a.question_id)) questions.push([a.question_id, a.question]);
+  const header = ['Name', 'Roll number', 'Submitted', ...questions.map(([, label]) => label), 'Report', 'Report model', 'Report generated'];
+  const rows = all.map((r) => {
+    const byId = Object.fromEntries(r.answers.map((a) => [a.question_id, a.answer]));
+    return [r.name, r.roll_no, utc(r.submitted_at), ...questions.map(([id]) => byId[id] ?? ''), r.report, r.report_model, utc(r.report_at)];
+  });
+  return makeXlsx(header, rows);
+}
+
 // --- http --------------------------------------------------------------------
 function isAdmin(req) {
   if (!ADMIN_PASSWORD) return false;
@@ -224,9 +277,9 @@ const send = (res, status, body, type = 'application/json; charset=utf-8') => {
   res.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
 };
 
-const download = (res, filename, buf) => {
+const download = (res, filename, buf, type = 'application/zip') => {
   res.writeHead(200, {
-    'Content-Type': 'application/zip',
+    'Content-Type': type,
     'Content-Disposition': `attachment; filename="${filename}"`,
     'Content-Length': buf.length,
   });
@@ -256,7 +309,7 @@ async function handleAdmin(req, res, url) {
   if (req.method === 'POST' && !String(req.headers['content-type']).startsWith('application/json'))
     return send(res, 415, { error: 'JSON required' });
 
-  if (p === '/admin/api/respondents') {
+  if (p === '/admin/api/respondents' && req.method === 'GET') {
     const q = `%${url.searchParams.get('q') || ''}%`;
     const total = (await one(`SELECT count(*)::int AS n FROM respondents WHERE ${search}`, [q])).n;
     const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -268,13 +321,21 @@ async function handleAdmin(req, res, url) {
     return send(res, 200, { items, page, pages, total });
   }
 
+  if (p === '/admin/api/respondents' && req.method === 'DELETE') {
+    // Delete everything. The page asks the admin to type a confirmation first.
+    const { n } = await one('WITH d AS (DELETE FROM respondents RETURNING 1) SELECT count(*)::int AS n FROM d');
+    return send(res, 200, { deleted: n });
+  }
+
   if (p === '/admin/api/export.json') {
-    const all = await db.query(
-      `SELECT r.*, coalesce(json_agg(json_build_object('question_id', a.question_id, 'question', a.question, 'answer', a.answer) ORDER BY a.position) FILTER (WHERE a.respondent_id IS NOT NULL), '[]') AS answers
-       FROM respondents r LEFT JOIN answers a ON a.respondent_id = r.id GROUP BY r.id ORDER BY r.id DESC`,
-    );
     res.setHeader('Content-Disposition', 'attachment; filename="responses.json"');
-    return send(res, 200, all);
+    return send(res, 200, await allResponses());
+  }
+
+  if (p === '/admin/api/responses.xlsx') {
+    const stamp = new Date().toISOString().slice(0, 10);
+    return download(res, `responses-${stamp}.xlsx`, responsesXlsx(await allResponses()),
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   }
 
   if (p === '/admin/api/reports.zip') {
