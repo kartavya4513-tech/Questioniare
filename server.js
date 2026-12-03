@@ -11,6 +11,10 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 const PAGE_SIZE = 10;
 const form = JSON.parse(await readFile(path.join(root, 'questions.json'), 'utf8'));
 const questions = form.sections.flatMap((s) => s.questions);
+// Only these roll numbers may submit (from the school's class lists). Roll numbers are unique school-wide.
+const rollNumbers = new Set(
+  Object.values(JSON.parse(await readFile(path.join(root, 'roll-numbers.json'), 'utf8'))).flat().map(String),
+);
 
 // Online (Vercel) uses Neon Postgres via DATABASE_URL. Locally, with no DATABASE_URL, an embedded
 // Postgres (PGlite) stores test data in .pgdata/, so localhost never touches the live data.
@@ -62,6 +66,8 @@ export function validate(body) {
   const roll = String(body?.roll_no ?? '').trim();
   if (!name || name.length > 200) errors.name = 'Please enter your full name.';
   if (!roll || roll.length > 50) errors.roll_no = 'Please enter your roll number.';
+  else if (!rollNumbers.has(roll))
+    errors.roll_no = 'This roll number is not on the school list. Please check it and enter your correct roll number.';
 
   if (body?.declaration !== true) errors.declaration = 'Please confirm the declaration.';
 
@@ -106,24 +112,19 @@ export function validate(body) {
 }
 
 // One statement, so the student and all their answers are saved together or not at all.
-// Returns undefined when this class + section + roll number has already submitted
-// (roll numbers restart in each section), so nobody can resubmit as a classmate.
+// Returns undefined when this roll number has already submitted (roll numbers are unique
+// school-wide), so nobody can resubmit, even by picking a different section.
 async function save({ name, roll, answers }) {
-  const ans = (id) => answers.find((a) => a.question_id === id)?.answer ?? '';
   const row = await one(
     `WITH r AS (
        INSERT INTO respondents (name, roll_no)
-       SELECT $1, $2 WHERE NOT EXISTS (
-         SELECT 1 FROM respondents p
-         JOIN answers c ON c.respondent_id = p.id AND c.question_id = 'class'
-         JOIN answers s ON s.respondent_id = p.id AND s.question_id = 'section'
-         WHERE upper(p.roll_no) = upper($2) AND c.answer = $4 AND upper(s.answer) = upper($5))
+       SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM respondents p WHERE upper(p.roll_no) = upper($2))
        RETURNING id)
      INSERT INTO answers (respondent_id, position, question_id, question, answer)
      SELECT r.id, a.position, a.question_id, a.question, a.answer
      FROM r, jsonb_to_recordset($3::jsonb) AS a(position int, question_id text, question text, answer text)
      RETURNING respondent_id`,
-    [name, roll, JSON.stringify(answers), ans('class'), ans('section')],
+    [name, roll, JSON.stringify(answers)],
   );
   return row?.respondent_id;
 }
@@ -464,7 +465,7 @@ async function handle(req, res) {
     const result = validate(body);
     if (Object.keys(result.errors).length) return send(res, 422, { errors: result.errors });
     if (!(await save(result)))
-      return send(res, 409, { errors: { roll_no: 'This roll number has already submitted for your class and section. Ask your teacher if your answers need to be changed.' } });
+      return send(res, 409, { errors: { roll_no: 'This roll number has already submitted. Ask your teacher if your answers need to be changed.' } });
     return send(res, 201, { ok: true });
   }
 

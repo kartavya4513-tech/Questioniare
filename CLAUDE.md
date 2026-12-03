@@ -26,12 +26,13 @@ Node 24, ESM, no framework. Dependencies: `@google/genai` (Gemini), `@neondataba
 | File | Contents |
 |---|---|
 | `server.js` | The whole backend: DB setup and schema, validation, routes, Basic-auth admin, AI call, zip writer (`makeZip`). `export default server` is what Vercel runs; locally it calls `listen` |
-| `vercel.json` | `includeFiles` bundles `public/**` and `questions.json` with the `server.js` function, which reads them at runtime. Without it, the live site fails |
+| `vercel.json` | `includeFiles` bundles `public/**`, `questions.json` and `roll-numbers.json` with the `server.js` function, which reads them at runtime. Without it, the live site fails |
 | `.vercelignore` | Keeps `.env`, `data.db` and `.pgdata` out of uploads |
 | `questions.json` | Form config: title, intro, `reportPrompt` (AI system prompt, never sent to the browser), `questions[]` |
 | `public/index.html`, `form.js` | Student form, rendered from `/api/form`. Don't name browser scripts `app.js`, `index.js` or `server.js`: Vercel may run them as the server |
 | `public/admin.html`, `admin.js` | Admin table (10 per page), report buttons, dialog with answers and report |
 | `public/style.css` | Shared styles. Admin-only styles are inline in `admin.html` |
+| `roll-numbers.json` | Allowed roll numbers, by class and section |
 | `server.test.js` | Tests |
 | `.env` | Local settings: `ADMIN_PASSWORD`, `GEMINI_API_KEY`, `PORT`, plus a commented note of the live admin password. Private and gitignored: never print or commit its values |
 | `data.db` | Old SQLite file from before the move to Postgres (test data only). No longer used |
@@ -67,7 +68,8 @@ Checkbox answers are stored as one string joined with `; `.
     - All cells are inline strings, so a typed `=` never becomes a formula.
   - `DELETE /admin/api/respondents` (no id): deletes **every** response. The page makes the admin type `DELETE` first.
     - Route order matters: the paged list route only matches `GET`.
-- One submission per class + section + roll number (case-insensitive). `save()` checks this inside its single SQL statement, and `/api/submit` returns 409 with `errors.roll_no`. Roll numbers restart in each section, so the roll number alone is not unique.
+- Only roll numbers in `roll-numbers.json` (the school's class lists, grouped by section, roll numbers only, no names) can submit. Any other roll number gets 422 with `errors.roll_no`. Names are not checked, because students misspell them. To add a student, add their roll number to that file and redeploy.
+- One submission per roll number (roll numbers are unique across the school). `save()` checks this inside its single SQL statement, and `/api/submit` returns 409 with `errors.roll_no`.
 - Every `send()` response carries `frame-ancestors 'none'` and `X-Frame-Options: DENY`, which stops clickjacking.
 - Admin POSTs must send `Content-Type: application/json`. This blocks cross-site form CSRF, which would otherwise trigger paid AI calls. Keep the check.
 - In `admin.js`, fetch with `location.origin + path`. Relative URLs fail if the page URL contains credentials.

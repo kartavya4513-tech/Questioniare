@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "server.js": { "includeFiles": "{public/**,questions.json}" }
+    "server.js": { "includeFiles": "{public/**,questions.json,roll-numbers.json}" }
   }
 }

@@ -18,7 +18,7 @@ test.after(() => server.close());
 const SCIENCE = 'Science (e.g., PCM / PCB / other combinations, as offered by the school)';
 const good = {
   name: 'Asha Patel',
-  roll_no: '21CS042',
+  roll_no: '9183',
   declaration: true,
   answers: {
     class: 'X', section: 'B', age: '15', gender: 'Female',
@@ -57,10 +57,19 @@ test('rejects missing and invalid answers', async () => {
   ]);
 });
 
+test('only accepts roll numbers on the school list', async () => {
+  for (const roll_no of ['1234', '9183x', 'R1']) {
+    const res = await post({ ...good, roll_no });
+    assert.equal(res.status, 422);
+    assert.match((await res.json()).errors.roll_no, /not on the school list/);
+  }
+  assert.equal((await list()).total, 0);
+});
+
 test('skips a follow-up that does not apply', async () => {
-  const res = await post({ ...good, roll_no: 'P1', answers: { ...good.answers, career_in_mind: 'No', career_name: 'ignored' } });
+  const res = await post({ ...good, roll_no: '9117', answers: { ...good.answers, career_in_mind: 'No', career_name: 'ignored' } });
   assert.equal(res.status, 201);
-  const { items } = await list('q=P1');
+  const { items } = await list('q=9117');
   const detail = await (await fetch(`${base}/admin/api/respondents/${items[0].id}`, { headers: auth })).json();
   const byId = Object.fromEntries(detail.answers.map((a) => [a.question_id, a.answer]));
   assert.equal(byId.career_name, undefined);
@@ -68,14 +77,14 @@ test('skips a follow-up that does not apply', async () => {
   await fetch(`${base}/admin/api/respondents/${items[0].id}`, { method: 'DELETE', headers: auth });
 });
 
-test('one submission per class + section + roll number', async () => {
-  assert.equal((await post({ ...good, roll_no: 'D7' })).status, 201);
-  const again = await post({ ...good, name: 'Someone Else', roll_no: 'd7' }); // same roll, any case
+test('one submission per roll number', async () => {
+  assert.equal((await post({ ...good, roll_no: '9102' })).status, 201);
+  const again = await post({ ...good, name: 'Someone Else', roll_no: ' 9102 ' });
   assert.equal(again.status, 409);
   assert.ok((await again.json()).errors.roll_no);
-  // Same roll number in another section is a different student.
-  assert.equal((await post({ ...good, roll_no: 'D7', answers: { ...good.answers, section: 'C' } })).status, 201);
-  for (const p of (await list('q=D7')).items)
+  // Picking another section doesn't get around it.
+  assert.equal((await post({ ...good, roll_no: '9102', answers: { ...good.answers, section: 'C' } })).status, 409);
+  for (const p of (await list('q=9102')).items)
     await fetch(`${base}/admin/api/respondents/${p.id}`, { method: 'DELETE', headers: auth });
 });
 
@@ -90,16 +99,18 @@ test('report input marks student text as data, and pages refuse framing', async 
 });
 
 test('saves responses and pages them 10 at a time', async () => {
-  for (let i = 1; i <= 12; i++) assert.equal((await post({ ...good, name: `Student ${i}`, roll_no: `R${i}` })).status, 201);
+  const rolls = ['9572', '9703', '9636', '9690', '9517', '9589', '9648', '9566', '9699', '9680', '9556', '9626'];
+  for (const [i, roll_no] of rolls.entries())
+    assert.equal((await post({ ...good, name: `Student ${i + 1}`, roll_no })).status, 201);
   assert.equal((await fetch(`${base}/admin/api/respondents`)).status, 401);
 
   const p1 = await list();
   assert.equal(p1.total, 12);
   assert.equal(p1.pages, 2);
   assert.equal(p1.items.length, 10);
-  assert.equal(p1.items[0].roll_no, 'R12');
+  assert.equal(p1.items[0].roll_no, '9626');
   assert.equal((await list('page=2')).items.length, 2);
-  assert.equal((await list('q=R1')).total, 4); // R1, R10, R11, R12
+  assert.equal((await list('q=96')).total, 6); // 9636, 9690, 9648, 9699, 9680, 9626
 });
 
 test('generates a report and downloads it in a zip named "name - roll no"', async () => {
@@ -116,7 +127,7 @@ test('generates a report and downloads it in a zip named "name - roll no"', asyn
 
   const zip = Buffer.from(await (await fetch(`${base}/admin/api/reports.zip?ids=${id}`, { headers: auth })).arrayBuffer());
   assert.equal(zip.readUInt32LE(0), 0x04034b50);
-  assert.ok(zip.includes('Student 12 - R12.txt'));
+  assert.ok(zip.includes('Student 12 - 9626.txt'));
 
   const all = await fetch(`${base}/admin/api/reports.zip`, { headers: auth });
   assert.equal(all.headers.get('content-type'), 'application/zip');
