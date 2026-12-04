@@ -77,8 +77,9 @@ Checkbox answers are stored as one string joined with `; `.
 ## AI reports
 
 - `ai.report()` in `server.js` calls Google Gemini through the Interactions API (`ai.interactions.create({ model, system_instruction, input, store: false })`). It reads `output_text` and checks that `status === 'completed'`.
-- Models are tried in order from `MODELS`: `gemini-4-hydrogen`, then `gemini-3.8-flash`, then `gemini-3.5-flash-lite`. A 429 (quota) moves straight to the next model. A 500/503 (overloaded) waits and retries once first.
-- The key is on Google's **free tier**: Hydrogen allows only 20 requests a day, so most reports currently come from flash-lite. Paid tier needs billing turned on in Google AI Studio. Don't add retry loops that burn quota.
+- `MODELS` is only `gemini-3.5-flash-lite`. The user chose flash-lite for every report, so don't add other models back unless they ask. A 500/503 (overloaded) waits and retries once. A timeout or a 429 (quota) fails straight away.
+- Each call has `timeout_ms` with SDK retries off (`maxRetries: 0`), and a whole report has a 240s budget (`REPORT_BUDGET_MS`). Vercel kills requests at 300s, and the SDK's own retries used to stack past that.
+- The key is on Google's **free tier**. Paid tier needs billing turned on in Google AI Studio. Don't add retry loops that burn quota.
 - The user switched from Claude to Gemini. Keep Gemini and this model unless they ask to change it. Cost is about 1.5–2¢ per report.
 - `store: false` keeps students' answers off Google's servers. Keep it.
 - `reportText` wraps the answers in `<student_answers>` tags and strips any copies of that tag from student text. `INJECTION_GUARD` (in code, added to `reportPrompt`) tells the model not to follow instructions found inside them. Keep both.
