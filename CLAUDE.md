@@ -100,7 +100,9 @@ Plain editorial look, chosen so the site doesn't look AI-generated. Keep it that
 ## Deployment (Vercel)
 
 - Vercel project `questionnaire` in team `minerva-dfdc`. This folder is linked through `.vercel/`.
-- Deploy to production with `npx vercel@latest deploy --prod`. The Vercel CLI isn't installed globally, so use `npx`. The GitHub repo isn't connected to Vercel, so pushing to GitHub doesn't deploy.
+- The project is connected to GitHub (`kartavya4513-tech/Questioniare`). Pushing to `main` deploys to production, and other branches get preview deployments. This is how to deploy, so any laptop can deploy by pushing.
+- `npx vercel@latest deploy --prod` still works for a manual deploy. The Vercel CLI isn't installed globally, so use `npx`.
+- Students use `https://questionnaire-cyan.vercel.app`, and admin is at `/admin` on the same address. Deployment Protection (Vercel Authentication, all except production domains) is on, so old per-deploy addresses need a Vercel login. That stops anyone getting past newer checks by using an old deploy.
 - Production environment variables: `DATABASE_URL` and related vars from the Neon integration (`questionnaire-db`, connected to production and preview only), plus `GEMINI_API_KEY` and `ADMIN_PASSWORD` (sensitive).
 - The live admin password is different from the local one.
 - Never run `vercel env pull` into `.env`. It would point localhost at the live database.
