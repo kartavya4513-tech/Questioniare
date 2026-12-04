@@ -158,6 +158,10 @@ let gemini;
 const MODELS = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 const statusOf = (e) => e.status ?? Number(String(e.message).slice(0, 3));
 const busyStatus = (e) => [429, 500, 503].includes(statusOf(e));
+const timedOut = (e) => /timeout|timed out|abort/i.test(`${e?.name} ${e?.constructor?.name} ${e?.message}`);
+// Vercel kills a request after 300s and sends a plain-text error page, so stop well before that.
+const REPORT_BUDGET_MS = 240_000;
+const CALL_LIMIT_MS = 120_000; // one model call; a full report normally takes well under a minute
 
 // Replaceable so tests run without calling the real API.
 export const ai = {
@@ -165,20 +169,32 @@ export const ai = {
     if (!process.env.GEMINI_API_KEY) throw Object.assign(new Error('missing key'), { status: 401 });
     gemini ??= new GoogleGenAI({}); // reads GEMINI_API_KEY
     let lastError;
+    const deadline = Date.now() + REPORT_BUDGET_MS;
     for (const model of MODELS) {
       for (let attempt = 1; attempt <= 2; attempt++) {
+        const left = deadline - Date.now();
+        if (left < 15_000) throw Object.assign(new Error('report time budget used up'), { name: 'TimeoutError', cause: lastError });
         try {
-          const result = await gemini.interactions.create({
-            model,
-            system_instruction: form.reportPrompt + INJECTION_GUARD,
-            input: reportText(r, answers),
-            store: false, // don't keep students' answers on Google's servers
-          });
+          const result = await gemini.interactions.create(
+            {
+              model,
+              system_instruction: form.reportPrompt + INJECTION_GUARD,
+              input: reportText(r, answers),
+              store: false, // don't keep students' answers on Google's servers
+            },
+            // The SDK's own retries stack on top of ours and can run past Vercel's limit, so turn them off.
+            { timeout_ms: Math.min(CALL_LIMIT_MS, left), maxRetries: 0 },
+          );
           const text = (result.output_text || '').trim();
           if (result.status !== 'completed' || !text)
             throw new Error(`The AI did not finish the report (status: ${result.status}). Try again.`);
           return { text, model };
         } catch (e) {
+          if (timedOut(e)) {
+            console.warn(`${model}: no answer in time, trying the next model`);
+            lastError = e;
+            break;
+          }
           if (!busyStatus(e)) throw e;
           lastError = e;
           if (statusOf(e) === 429) {
@@ -199,7 +215,7 @@ function aiErrorMessage(e) {
     return 'No valid Gemini API key. Set GEMINI_API_KEY in .env and restart the server.';
   if (statusOf(e) === 429)
     return 'Gemini usage limit reached. Turn on billing in Google AI Studio, or wait until the daily limit resets.';
-  if (busyStatus(e)) return 'Gemini is overloaded right now. Wait a minute and try again.';
+  if (busyStatus(e) || timedOut(e)) return 'Gemini is overloaded or slow right now. Wait a few minutes and try again.';
   if (/fetch failed|ENOTFOUND|ECONNRESET/i.test(e.message + (e.cause?.code ?? '')))
     return 'Could not reach the AI service. Check the internet connection.';
   return e.message || 'Report generation failed.';

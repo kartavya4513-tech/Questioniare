@@ -55,7 +55,10 @@ async function generate(id) {
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
     });
-    const out = await res.json();
+    // A timeout at Vercel returns a plain-text page, not JSON.
+    const out = await res.json().catch(() => ({
+      error: res.status === 504 ? 'The AI took too long (Gemini is probably busy). Try again in a few minutes.' : `Report generation failed (error ${res.status}).`,
+    }));
     if (!res.ok) throw new Error(out.error || 'Report generation failed.');
     const item = state.items.find((p) => p.id === id);
     if (item) Object.assign(item, { report_at: out.report_at, report_model: out.report_model });
